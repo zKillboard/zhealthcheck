@@ -15,6 +15,11 @@ npm start
 Run one supervised process per DNS name. It runs continuously, pausing 10 seconds
 between cycles by default. Stop it with Ctrl-C or SIGTERM.
 
+For Docker, build with the included `Dockerfile` and supply settings through the
+container environment. It uses Node 26 and needs no dependency install. This is
+a background worker with no HTTP listener; disable HTTP healthchecks in Coolify
+and run one instance.
+
 ## Settings
 
 Environment variables take precedence over `.env`.
