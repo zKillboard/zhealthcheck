@@ -1,40 +1,56 @@
 # zhealthcheck
 
-Used to check multiple IP addresses using a common domain name and dynamically assign/unassign IPs to the root domain based on server health. Healthy servers get their IPs assigned to provide load balancing, while unhealthy servers get their IPs removed after a grace period to prevent flapping. Ensures a minimum of 1 IP remains assigned at all times. Note: This code will not throw an error if an https server is self signed.
+Keeps Cloudflare DNS pointed at healthy zKillboard backends, preferring servers
+that are not the MongoDB primary. Requires Node.js 26; no external dependencies.
 
-## Features
+## Run
 
-- **Dynamic IP Assignment**: Automatically assigns IPs of healthy servers to the domain
-- **Load Balancing**: All healthy servers are assigned simultaneously 
-- **Grace Period**: 30 second grace period before unassigning unhealthy servers
-- **Minimum Assignment**: Always keeps at least 1 IP assigned to prevent complete outage
-~~- **Flap Prevention**: Prevents rapid assignment/unassignment cycles~~ (not true with a 30 second grace period)
+Copy `.env.example` to `.env`, fill in your settings, then:
 
-## env variables
+```sh
+nvm use
+npm start
+```
 
-| Variable             | Note                                                                                                                  |
-|----------------------|-----------------------------------------------------------------------------------------------------------------------|
-| `CF_ACCOUNT_ID`      |                                                                                                                       |
-| `CF_API_TOKEN`       |                                                                                                                       |
-| `CF_RECORD_ID`       | **No longer used** - the system now manages multiple A records dynamically                                            |
-| `CF_RECORD_NAME`     | The domain name for which A records will be managed (e.g., `example.com`)                                             |
-| `CF_ZONE_ID`         | Cloudflare Zone ID for the domain                                                                                     |
-| `servers`            | A JSON-parsable string that indicates the names of servers and their IP addresses. Each healthy server will have its IP assigned to the domain. Example: `[{"name":"name of server 1","ip":"1.2.3.4"},{"name":"name of server 2","ip":"2.3.4.5"},{"name":"name of server 3","ip":"3.4.5.6"}]`|
-| `spoof_host`         | The domain of the site you are checking, e.g. `zkillboard.com`. Should match `CF_RECORD_NAME`.                        |
-| `health_check_url`   | A URL of a health script if you have one, or just the root domain if you're checking basic connectivity.               |
-| `interval_seconds`   | Optional. If present, the script will not stop after first execution and will execute every `interval_seconds` seconds. |
+Run one supervised process per DNS name. It runs continuously, pausing 10 seconds
+between cycles by default. Stop it with Ctrl-C or SIGTERM.
 
-## execution
+## Settings
 
-Either will work:
-- `node app.js`
-- `npm start`
+Environment variables take precedence over `.env`.
 
-### IMPORTANT
+| Variable | Purpose |
+| --- | --- |
+| `CF_API_TOKEN` | Cloudflare token with DNS edit access to the zone |
+| `CF_ZONE_ID` | Cloudflare zone ID |
+| `CF_RECORD_NAME` | Exact DNS name whose A records are managed |
+| `servers` | JSON array of unique `{ "name": "...", "ip": "..." }` IPv4 backends |
+| `spoof_host` | HTTP Host header and TLS SNI hostname |
+| `health_check_url` | HTTPS URL providing the port, path, and query for probes |
+| `interval_seconds` | Pause after each cycle; defaults to `10` |
+| `WEBHOOK_URL` | Optional Discord-compatible notification endpoint |
 
-node v18 required! versions 19+ seem to have issues with DNS override lookups that have not been addressed yet...
+## Behavior
 
-## example
+- Probes each IP directly with the configured Host and SNI. HTTP 200 is healthy;
+  JSON containing `"isMongoPrimary": true` identifies a primary. Plain HTTP 200
+  pages are supported but do not identify the server's role.
+- Three consecutive failures mark a healthy backend unhealthy. Removal waits
+  another 30 seconds. An initial failed probe starts the same grace period;
+  a successful probe restores health immediately.
+- Uses all healthy non-primary servers, falling back to healthy primaries.
+- Adds replacements before removing records. Removal requires a healthy preferred
+  backend to be assigned. If all servers are down, DNS stays unchanged.
+- Manages only configured IPs at the configured DNS name. New records are proxied
+  A records with TTL 300.
+- Fetches fresh DNS on startup, health or primary-role changes, grace-period
+  expiry, and every five minutes to correct drift. Cloudflare failures retry
+  next health cycle. DNS requests are skipped while all servers are down.
+- Every log line has an ISO UTC timestamp. Failed probes log their reason and
+  consecutive failure count. Health changes, DNS changes, and
+  all-down/recovery alerts go to the optional webhook after DNS work, in one
+  message per cycle capped at 2,000 characters. Failed webhooks are logged.
 
-<img width="1146" height="346" alt="image" src="https://github.com/user-attachments/assets/ab6572fc-d059-4988-8258-88a0315dc247" />
-
+Timeouts: probes 3 seconds, Cloudflare requests 10 seconds, webhooks 5 seconds.
+Probes allow self-signed certificates and do not follow redirects. Health state
+resets on restart. Cycles never overlap; the interval follows completion of each cycle.
