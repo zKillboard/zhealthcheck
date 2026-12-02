@@ -54,3 +54,11 @@ test('failed replacement addition does not prevent inactive removal', async () =
  assert.equal(await reconcile(servers, states, dns, 100, () => {}), false);
  assert.deepEqual(removed, ['inactive']);
 });
+
+test('reports inactive transition even when already unhealthy, only once', () => {
+ const state = { healthy: false, failures: 3 };
+ assert.equal(updateHealth(state, { ok: false, inactive: true }, 100), true);
+ assert.equal(updateHealth(state, { ok: false, inactive: true }, 200), false);
+ assert.equal(updateHealth(state, { ok: false }, 300), false);
+ assert.equal(updateHealth(state, { ok: true }, 400), true);
+});

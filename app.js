@@ -56,7 +56,8 @@ function createMonitor(config) {
 		config.servers.forEach((server, index) => {
 			const state = states.get(server.ip);
 			if (updateHealth(state, results[index], timestamp)) {
-				report(`${state.healthy ? '✅' : '❌'} ${server.name} is ${state.healthy ? 'healthy' : 'unhealthy'}.`);
+				const status = state.inactive ? 'no longer providing services' : state.healthy ? 'healthy' : 'unhealthy';
+				report(`${state.healthy ? '✅' : '❌'} ${server.name} is ${status}.`);
 			}
 			// Log failed probes even before the three-failure threshold is reached.
 			// This is where a 502 or timeout shows up instead of just "unhealthy".
