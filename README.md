@@ -37,20 +37,26 @@ Environment variables take precedence over `.env`.
 
 ## Behavior
 
-- Probes each IP directly with the configured Host and SNI. HTTP 200 is healthy;
-  JSON containing `"isMongoPrimary": true` identifies a primary. Plain HTTP 200
-  pages are supported but do not identify the server's role.
-- Three consecutive failures mark a healthy backend unhealthy. Removal waits
-  another 30 seconds. An initial failed probe starts the same grace period;
+- Probes each IP directly with the configured Host and SNI. Health requires HTTP
+  200. When JSON includes `systemActive`, its value must be boolean `true`; any
+  other explicit value marks the backend unhealthy immediately and removes it from
+  DNS in the same cycle, even without a healthy replacement. It stays excluded
+  until a successful probe. A missing `systemActive` field (including plain HTTP
+  200 pages) preserves the usual HTTP status behavior. `"isMongoPrimary": true`
+  identifies a primary.
+- For ordinary HTTP or network errors, three consecutive failures mark a healthy
+  backend unhealthy. Removal waits another 30 seconds. An initial failed probe starts the same grace period;
   a successful probe restores health immediately.
 - Uses all healthy non-primary servers, falling back to healthy primaries.
 - Adds replacements before removing records. Removal requires a healthy preferred
-  backend to be assigned. If all servers are down, DNS stays unchanged.
+  backend to be assigned, except for inactive backends. If all servers are down,
+  only inactive backends are removed.
 - Manages only configured IPs at the configured DNS name. New records are proxied
   A records with TTL 300.
 - Fetches fresh DNS on startup, health or primary-role changes, grace-period
   expiry, and every five minutes to correct drift. Cloudflare failures retry
-  next health cycle. DNS requests are skipped while all servers are down.
+  next health cycle. DNS requests are skipped while all servers are down unless
+  a backend is inactive.
 - Every log line has an ISO UTC timestamp. Failed probes log their reason and
   consecutive failure count. Health changes, DNS changes, and
   all-down/recovery alerts go to the optional webhook after DNS work, in one

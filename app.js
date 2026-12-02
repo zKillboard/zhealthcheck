@@ -68,14 +68,14 @@ function createMonitor(config) {
 		// a previously healthy server out of rotation.
 		const healthyCount = [...states.values()].filter(state => state.healthy).length;
 		// Alert once when everything goes down, then once when something comes back.
-		if (healthyCount === 0 && allDown !== true) report('❌ All servers are down! Keeping existing DNS.');
+		if (healthyCount === 0 && allDown !== true) report('❌ All servers are down! Only explicitly inactive backends will be removed from DNS.');
 		if (healthyCount > 0 && allDown === true) report('✅ At least one server has recovered.');
 		allDown = healthyCount === 0;
 		// These are the things that can change what belongs in DNS.
 		// The grace flag flips once when the 30 seconds are up, so removal gets
 		// another pass even if the server stays unhealthy the whole time.
 		const dnsState = JSON.stringify([...states.values()].map(state => [
-			state.healthy, state.primary,
+			state.healthy, state.primary, state.inactive,
 			!state.healthy && timestamp - state.unhealthySince >= GRACE_MS,
 		]));
 		// Otherwise leave Cloudflare alone until the five-minute refresh. That
